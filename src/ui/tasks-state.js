@@ -33,9 +33,36 @@ export const tasksState = {
   assignee: "all", tag: "", listId: "", search: "", searchOpen: false, showDone: false,
   calYear: now.getFullYear(), calMonth: now.getMonth(),
   prefs: { ...PREFS_DEFAULT, card_view_mode: loadCardMode() },
-  lists: [], tasks: [], lastDeleted: null, detailTaskId: null,
+  lists: [], tasks: [], viewerUserId: null, lastDeleted: null, detailTaskId: null,
   editTaskId: null, editDraft: null, editingListId: null, lightboxUrl: ""
 };
+
+function normalizeTask(t) {
+  if (!t || typeof t !== "object") return t;
+  const photos = Array.isArray(t.photos) ? t.photos : [];
+  const images = Array.isArray(t.images)
+    ? t.images
+    : photos.map(p => (typeof p === "string" ? p : p?.url || (p?.image_id ? `/api/tasks/img/${p.image_id}` : ""))).filter(Boolean);
+  const subtasks = Array.isArray(t.subtasks)
+    ? t.subtasks.map((s, i) => ({ ...s, id: s.id || `sub_${i}_${Date.now()}`, done: Boolean(s.done ?? s.is_done) }))
+    : [];
+  let remindTime = t.remind_time_local || "";
+  if (!remindTime && t.remind_at_utc) {
+    const dt = new Date(t.remind_at_utc);
+    if (!Number.isNaN(dt.getTime())) {
+      remindTime = `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+    }
+  }
+  return {
+    ...t,
+    important: Boolean(t.important ?? t.is_important),
+    repeat_rule: t.repeat_rule ?? t.recurrence_rule ?? "",
+    remind_time_local: remindTime,
+    notify_creator_on_done: Boolean(t.notify_creator_on_done),
+    images,
+    subtasks
+  };
+}
 
 const authHeaders = (json = false) => ({
   "X-Telegram-Init-Data": tg?.initData || "",
@@ -82,10 +109,11 @@ export async function loadTasksWorkspace(force = false) {
   tasksState.loading = true;
   try {
     const [listsRes, tasksRes, prefsRes] = await Promise.all([
-      apiFetch("/api/tasks/lists"), apiFetch("/api/tasks?status=all"), apiFetch("/api/tasks/prefs").catch(() => null)
+      apiFetch("/api/tasks/lists"), apiFetch("/api/tasks?range=all&include_done=1"), apiFetch("/api/tasks/prefs").catch(() => null)
     ]);
     tasksState.lists = Array.isArray(listsRes?.lists) ? listsRes.lists : [];
-    tasksState.tasks = Array.isArray(tasksRes?.tasks) ? tasksRes.tasks : [];
+    tasksState.tasks = Array.isArray(tasksRes?.tasks) ? tasksRes.tasks.map(normalizeTask) : [];
+    if (tasksRes?.viewer_user_id) tasksState.viewerUserId = tasksRes.viewer_user_id;
     if (prefsRes?.prefs) {
       tasksState.prefs = { ...PREFS_DEFAULT, ...prefsRes.prefs };
       saveCardModeLocal(tasksState.prefs.card_view_mode);
@@ -104,7 +132,11 @@ export function getFilteredTasks() {
   return tasksState.tasks.filter(t => {
     if (t.deleted_at) return false;
     if (tasksState.listId && t.list_id !== tasksState.listId) return false;
-    if (tasksState.assignee === "me" && Number(t.assignee_user_id) !== Number(tgUserId)) return false;
+    if (tasksState.assignee === "me") {
+      const me = tasksState.viewerUserId;
+      const matchesMe = me ? t.assignee_user_id === me : Number(t.assignee_user_id) === Number(tgUserId);
+      if (!matchesMe) return false;
+    }
     if (tasksState.assignee === "unassigned" && t.assignee_user_id != null) return false;
     if (tasksState.tag && !(t.tags || []).includes(tasksState.tag)) return false;
     return !q || `${t.title || ""} ${t.note || ""} ${(t.tags || []).join(" ")}`.toLowerCase().includes(q);
@@ -189,7 +221,14 @@ export async function toggleTaskDone(id) {
   const next = t.status === "DONE" ? "OPEN" : "DONE";
   t.status = next; triggerHaptic(next === "DONE" ? "success" : "light");
   if (!isOffline()) {
-    try { await apiFetch(`/api/tasks/${id}/${next === "DONE" ? "done" : "reopen"}`, { method: "POST" }); }
+    try {
+      const res = await apiFetch(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ status: next }) });
+      if (res?.task) {
+        const i = tasksState.tasks.findIndex(x => x.id === id);
+        if (i >= 0) tasksState.tasks[i] = normalizeTask(res.task);
+      }
+      if (res?.next_task) tasksState.tasks.unshift(normalizeTask(res.next_task));
+    }
     catch (err) { t.status = next === "DONE" ? "OPEN" : "DONE"; showToast(err.message); }
   }
   notifyStateChanged();
@@ -200,7 +239,7 @@ export async function toggleSubtask(taskId, subId) {
   if (!sub) return;
   sub.done = !sub.done;
   if (!isOffline()) {
-    try { await apiFetch(`/api/tasks/${taskId}/subtasks/${subId}`, { method: "PATCH", body: JSON.stringify({ done: sub.done }) }); }
+    try { await apiFetch(`/api/tasks/${taskId}/subtasks/${subId}`, { method: "PATCH", body: JSON.stringify({ is_done: sub.done }) }); }
     catch (err) { sub.done = !sub.done; showToast(err.message); }
   }
   notifyStateChanged();
@@ -208,15 +247,17 @@ export async function toggleSubtask(taskId, subId) {
 
 export async function saveTask(payload, editId = null) {
   if (isOffline()) {
-    if (editId) { const i = tasksState.tasks.findIndex(x => x.id === editId); if (i >= 0) tasksState.tasks[i] = { ...tasksState.tasks[i], ...payload }; }
-    else tasksState.tasks.unshift({ ...payload, id: `dt_${Date.now()}`, status: "OPEN", creator_user_id: tgUserId });
+    const norm = normalizeTask(payload);
+    if (editId) { const i = tasksState.tasks.findIndex(x => x.id === editId); if (i >= 0) tasksState.tasks[i] = normalizeTask({ ...tasksState.tasks[i], ...norm }); }
+    else tasksState.tasks.unshift(normalizeTask({ ...norm, id: `dt_${Date.now()}`, status: "OPEN", creator_user_id: tgUserId }));
     notifyStateChanged(); return true;
   }
   try {
     const res = await apiFetch(editId ? `/api/tasks/${editId}` : "/api/tasks", { method: editId ? "PATCH" : "POST", body: JSON.stringify(payload) });
     if (res?.task) {
-      const i = tasksState.tasks.findIndex(x => x.id === res.task.id);
-      if (i >= 0) tasksState.tasks[i] = res.task; else tasksState.tasks.unshift(res.task);
+      const norm = normalizeTask(res.task);
+      const i = tasksState.tasks.findIndex(x => x.id === norm.id);
+      if (i >= 0) tasksState.tasks[i] = norm; else tasksState.tasks.unshift(norm);
     }
     notifyStateChanged(); return true;
   } catch (err) { showToast(err.message || "Ошибка сохранения"); return false; }

@@ -305,17 +305,31 @@ export async function handleModalSubmit(e) {
     const d = tasksState.editDraft;
     if (!d?.title.trim()) { showToast("Введите название"); return; }
     const tags = d.tagsText.split(/[,;]+/).map(x => x.trim().replace(/^#/, "")).filter(Boolean).slice(0, 8);
+    const photoIds = (d.images || [])
+      .slice(0, 3)
+      .map(v => String(v || "").replace(/^\/api\/(?:tasks\/)?img\//, ""))
+      .filter(v => /^[A-Za-z0-9_-]{8,80}$/.test(v));
+    let remindAtUtc = null;
+    if (d.due_date && d.remind_time_local) {
+      const dt = new Date(`${d.due_date}T${d.remind_time_local}:00`);
+      if (!Number.isNaN(dt.getTime())) remindAtUtc = dt.toISOString();
+    }
     const payload = {
       title: d.title.trim(),
       list_id: d.list_id || null,
-      assignee_user_id: d.assignee_user_id ? Number(d.assignee_user_id) : null,
+      assignee_user_id: d.assignee_user_id ? String(d.assignee_user_id) : null,
       due_date: d.due_date || null,
       remind_time_local: d.remind_time_local || null,
+      remind_at_utc: remindAtUtc,
       repeat_rule: d.repeat_rule || null,
-      tags, note: d.note.trim(), important: d.important,
+      recurrence_rule: d.repeat_rule || null,
+      tags, note: d.note.trim(),
+      important: d.important,
+      is_important: d.important,
       notify_creator_on_done: d.notify_creator_on_done,
-      subtasks: (d.subtasks || []).filter(s => s.title.trim()),
-      images: (d.images || []).slice(0, 3)
+      subtasks: (d.subtasks || []).filter(s => s.title.trim()).map(s => ({ title: s.title.trim(), is_done: Boolean(s.done ?? s.is_done) })),
+      images: (d.images || []).slice(0, 3),
+      photo_image_ids: photoIds
     };
     const editId = tasksState.editTaskId === "__new__" ? null : tasksState.editTaskId;
     if (await saveTask(payload, editId)) {
@@ -329,10 +343,12 @@ export async function handleModalSubmit(e) {
     const fd = new FormData(e.target);
     const title = String(fd.get("title") || "").trim();
     if (!title) return;
+    const archived = Boolean(e.target.querySelector('[name="archived"]')?.checked);
     const payload = {
       title,
       color: String(fd.get("color") || LIST_COLORS[0]),
-      archived: Boolean(e.target.querySelector('[name="archived"]')?.checked)
+      archived,
+      is_archived: archived
     };
     const editId = tasksState.editingListId === "__new__" ? null : tasksState.editingListId;
     if (await saveList(payload, editId)) {

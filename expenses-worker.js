@@ -86,6 +86,7 @@ export default {
     if (
       url.pathname.startsWith("/api/core/") ||
       url.pathname.startsWith("/api/expenses/") ||
+      url.pathname === "/api/tasks" ||
       url.pathname.startsWith("/api/tasks/")
     ) {
       const cors = getExpensesCorsHeaders(request);
@@ -100,7 +101,7 @@ export default {
         );
         const response = url.pathname.startsWith("/api/core/")
           ? await handleCoreApi(request, env, viewer, url)
-          : url.pathname.startsWith("/api/tasks/")
+          : (url.pathname === "/api/tasks" || url.pathname.startsWith("/api/tasks/"))
             ? await handleTasksApi(request, env, viewer, url)
             : await handleExpensesApi(request, env, viewer, url);
         return withExpensesCors(response, cors);
