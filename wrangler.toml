@@ -13,3 +13,6 @@ id = "1406ebcd7f43433a89671b7b010757bc"
 binding = "EXPENSES_DB"
 database_name = "tg_expenses_d1"
 database_id = "d3e17054-e5c6-4f3d-b6fb-eee6cae0cb63"
+
+[triggers]
+crons = ["*/5 * * * *"]

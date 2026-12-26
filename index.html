@@ -6,6 +6,7 @@
   <title>СуперАпп — Вишлисты и Совместные расходы</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./tasks.css" />
 </head>
 <body data-theme="dark">
   <!-- ПЛАВАЮЩАЯ ДЕМО-СТУДИЯ (ТОЛЬКО ДЛЯ ?demo=1 В БРАУЗЕРЕ) -->
@@ -108,7 +109,35 @@
         <span>Открыть →</span>
       </div>
     </button>
+
+    <button type="button" class="hub-module-card hub-module-tasks" id="hubModuleTasksBtn" onclick="selectSuperappModule('tasks')">
+      <div class="hub-module-top">
+        <div class="hub-module-icon"><span data-icon="check" data-icon-class="app-icon-lg"></span></div>
+        <div class="hub-module-title-wrap">
+          <div class="hub-module-title">Списки</div>
+          <div class="hub-module-sub">Семейные дела и напоминания</div>
+        </div>
+        <span class="hub-chevron" style="color: rgba(255,255,255,0.85);">›</span>
+      </div>
+      <div class="hub-module-stats">
+        <div class="hub-stat-item">
+          <small>Открытых задач</small>
+          <strong id="hubTasksOpenCount">0</strong>
+        </div>
+        <div class="hub-stat-item">
+          <small>Просрочено</small>
+          <strong id="hubTasksOverdueCount">0</strong>
+        </div>
+      </div>
+      <div class="hub-module-footer">
+        <span>Общие списки, сроки и чек-листы</span>
+        <span>Открыть →</span>
+      </div>
+    </button>
   </div>
+
+  <!-- МОДУЛЬ 3: СПИСКИ И СЕМЕЙНЫЕ ЗАДАЧИ -->
+  <div class="app-shell tasks-shell" id="tasksAppShell" hidden></div>
 
   <!-- МОДУЛЬ 2: СОВМЕСТНЫЕ РАСХОДЫ -->
   <div class="app-shell expenses-shell" id="expensesAppShell" hidden>

@@ -21,6 +21,9 @@ export function buildSuperappStartKeyboard(webAppBaseUrl) {
   const expensesUrl = new URL(base);
   expensesUrl.searchParams.set("module", "expenses");
 
+  const tasksUrl = new URL(base);
+  tasksUrl.searchParams.set("module", "tasks");
+
   const hubUrl = new URL(base);
 
   return {
@@ -30,7 +33,8 @@ export function buildSuperappStartKeyboard(webAppBaseUrl) {
         { text: "💰 Совместные расходы", web_app: { url: expensesUrl.toString() } }
       ],
       [
-        { text: "🧭 Главное меню", web_app: { url: hubUrl.toString() } }
+        { text: "🧭 Главное меню", web_app: { url: hubUrl.toString() } },
+        { text: "📋 Списки", web_app: { url: tasksUrl.toString() } }
       ]
     ]
   };
@@ -62,7 +66,7 @@ export async function tryHandleSuperappStartCommand(request, env) {
   if (!chatId || !text) return null;
 
   const genericStartMatch = text.match(
-    /^\/start(?:@\w+)?(?:\s+(module_(?:wishlist|expenses)|exp_[A-Za-z0-9_-]{4,40}))?\s*$/
+    /^\/start(?:@\w+)?(?:\s+(module_(?:wishlist|expenses|tasks)|(?:exp|task)_[A-Za-z0-9_-]{4,40}))?\s*$/
   );
   if (!genericStartMatch || !env?.BOT_TOKEN || !env?.WEBAPP_URL) {
     return null;
@@ -73,8 +77,13 @@ export async function tryHandleSuperappStartCommand(request, env) {
   const baseUrl = new URL(normalizedBase);
   if (arg === "module_wishlist") baseUrl.searchParams.set("module", "wishlist");
   if (arg === "module_expenses") baseUrl.searchParams.set("module", "expenses");
+  if (arg === "module_tasks") baseUrl.searchParams.set("module", "tasks");
   if (arg.startsWith("exp_")) {
     baseUrl.searchParams.set("module", "expenses");
+    baseUrl.searchParams.set("invite", arg);
+  }
+  if (arg.startsWith("task_")) {
+    baseUrl.searchParams.set("module", "tasks");
     baseUrl.searchParams.set("invite", arg);
   }
 
@@ -90,11 +99,26 @@ export async function tryHandleSuperappStartCommand(request, env) {
         }
       ]]
     };
-  } else if (arg) {
+  } else if (arg.startsWith("task_")) {
+    promptText = "Вас пригласили в общий список модуля «Списки». Нажмите кнопку ниже, чтобы присоединиться:";
     replyMarkup = {
       inline_keyboard: [[
         {
-          text: arg === "module_wishlist" ? "🎁 Открыть вишлисты" : "💰 Открыть совместные расходы",
+          text: "📋 Открыть список задач",
+          web_app: { url: baseUrl.toString() }
+        }
+      ]]
+    };
+  } else if (arg) {
+    const buttonText = arg === "module_wishlist"
+      ? "🎁 Открыть вишлисты"
+      : arg === "module_tasks"
+        ? "📋 Открыть списки"
+        : "💰 Открыть совместные расходы";
+    replyMarkup = {
+      inline_keyboard: [[
+        {
+          text: buttonText,
           web_app: { url: baseUrl.toString() }
         }
       ]]

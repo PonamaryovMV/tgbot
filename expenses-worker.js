@@ -29,6 +29,8 @@ import {
 } from "./src/expenses/core-api.js";
 import { handleEventsRoute } from "./src/expenses/events-api.js";
 import { handleOperationsRoute } from "./src/expenses/operations-api.js";
+import { handleTasksApi } from "./src/tasks/router.js";
+import { runTasksCron, tryHandleTasksCallbackQuery } from "./src/tasks/reminders.js";
 
 async function dispatchExpensesApi(request, env, viewer, url) {
   const db = getExpensesDb(env);
@@ -66,6 +68,9 @@ export * from "./worker.js";
 export {
   EXPENSE_SCHEMA_SQL,
   handleCoreApi,
+  handleTasksApi,
+  runTasksCron,
+  tryHandleTasksCallbackQuery,
   getExpensesErrorResponse,
   distributeExactMinor,
   computeOperationSplits,
@@ -78,7 +83,11 @@ export {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/core/") || url.pathname.startsWith("/api/expenses/")) {
+    if (
+      url.pathname.startsWith("/api/core/") ||
+      url.pathname.startsWith("/api/expenses/") ||
+      url.pathname.startsWith("/api/tasks/")
+    ) {
       const cors = getExpensesCorsHeaders(request);
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: cors });
@@ -91,7 +100,9 @@ export default {
         );
         const response = url.pathname.startsWith("/api/core/")
           ? await handleCoreApi(request, env, viewer, url)
-          : await handleExpensesApi(request, env, viewer, url);
+          : url.pathname.startsWith("/api/tasks/")
+            ? await handleTasksApi(request, env, viewer, url)
+            : await handleExpensesApi(request, env, viewer, url);
         return withExpensesCors(response, cors);
       } catch (error) {
         const mapped = getExpensesErrorResponse(error);
@@ -101,9 +112,20 @@ export default {
       }
     }
 
+    const callbackResponse = await tryHandleTasksCallbackQuery(request, env);
+    if (callbackResponse) return callbackResponse;
+
     const startResponse = await tryHandleSuperappStartCommand(request, env);
     if (startResponse) return startResponse;
 
     return await baseWorker.fetch(request, env, ctx);
+  },
+
+  async scheduled(event, env, ctx) {
+    const promise = runTasksCron(env);
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(promise);
+    }
+    return await promise;
   }
 };

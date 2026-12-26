@@ -20,7 +20,8 @@ import {
 const SUPERAPP_PROFILE_STORAGE_KEY = "tg_superapp_profile_v1";
 
 const hubHooks = {
-  loadExpensesDashboard: () => {}
+  loadExpensesDashboard: () => {},
+  loadTasksWorkspace: () => {}
 };
 
 export function registerHubHooks(hooks) {
@@ -75,6 +76,9 @@ export function resolveInitialSuperappScreen() {
   const explicitInvite = String(params.get("invite") || "").trim();
   const rawStartParam = typeof startParam === "string" ? startParam.trim() : "";
 
+  if (explicitModule === "tasks" || explicitInvite.startsWith("task_") || rawStartParam === "module_tasks" || rawStartParam.startsWith("task_")) {
+    return "tasks";
+  }
   if (explicitModule === "expenses" || explicitInvite.startsWith("exp_") || rawStartParam === "module_expenses" || rawStartParam.startsWith("exp_")) {
     return "expenses";
   }
@@ -144,10 +148,12 @@ export function renderSuperappHub() {
   const hubScreen = document.getElementById("superappHubScreen");
   const expensesScreen = document.getElementById("expensesAppShell");
   const wishlistScreen = document.getElementById("wishlistAppShell");
+  const tasksScreen = document.getElementById("tasksAppShell");
 
   if (hubScreen) hubScreen.hidden = hub.screen !== "hub";
   if (expensesScreen) expensesScreen.hidden = hub.screen !== "expenses";
   if (wishlistScreen) wishlistScreen.hidden = hub.screen !== "wishlist";
+  if (tasksScreen) tasksScreen.hidden = hub.screen !== "tasks";
 
   const initialsEl = document.getElementById("hubUserInitials");
   const userNameEl = document.getElementById("hubUserName");
@@ -220,6 +226,13 @@ export function openSuperappHub() {
 export function selectSuperappModule(moduleName) {
   const hub = getSuperappState();
   triggerHaptic("light");
+
+  if (moduleName === "tasks") {
+    hub.screen = "tasks";
+    renderSuperappHub();
+    hubHooks.loadTasksWorkspace();
+    return;
+  }
 
   if (moduleName === "expenses") {
     hub.screen = "expenses";

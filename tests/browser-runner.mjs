@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import runTelegramScenario from "./browser-telegram.js";
 import runDemoScenario from "./browser-demo.js";
+import runTasksScenario from "./browser-tasks.js";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -14,6 +15,7 @@ const STATIC_FILES = new Map([
   ["/", { file: "index.html", type: "text/html; charset=utf-8" }],
   ["/index.html", { file: "index.html", type: "text/html; charset=utf-8" }],
   ["/styles.css", { file: "styles.css", type: "text/css; charset=utf-8" }],
+  ["/tasks.css", { file: "tasks.css", type: "text/css; charset=utf-8" }],
   ["/src/ui/main.js", { file: "src/ui/main.js", type: "application/javascript; charset=utf-8" }],
   ["/src/ui/state.js", { file: "src/ui/state.js", type: "application/javascript; charset=utf-8" }],
   ["/src/ui/wishlist-social.js", { file: "src/ui/wishlist-social.js", type: "application/javascript; charset=utf-8" }],
@@ -22,6 +24,10 @@ const STATIC_FILES = new Map([
   ["/src/ui/expenses-state.js", { file: "src/ui/expenses-state.js", type: "application/javascript; charset=utf-8" }],
   ["/src/ui/expenses-views.js", { file: "src/ui/expenses-views.js", type: "application/javascript; charset=utf-8" }],
   ["/src/ui/expenses-modals.js", { file: "src/ui/expenses-modals.js", type: "application/javascript; charset=utf-8" }],
+  ["/src/ui/tasks-state.js", { file: "src/ui/tasks-state.js", type: "application/javascript; charset=utf-8" }],
+  ["/src/ui/tasks-helpers.js", { file: "src/ui/tasks-helpers.js", type: "application/javascript; charset=utf-8" }],
+  ["/src/ui/tasks-views.js", { file: "src/ui/tasks-views.js", type: "application/javascript; charset=utf-8" }],
+  ["/src/ui/tasks-modals.js", { file: "src/ui/tasks-modals.js", type: "application/javascript; charset=utf-8" }],
   ["/src/ui/icons.js", { file: "src/ui/icons.js", type: "application/javascript; charset=utf-8" }]
 ]);
 
@@ -86,11 +92,17 @@ try {
   const demoReport = await runDemoScenario(demoPage, baseUrl);
   await demoContext.close();
 
+  const tasksContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const tasksPage = await tasksContext.newPage();
+  const tasksReport = await runTasksScenario(tasksPage, baseUrl);
+  await tasksContext.close();
+
   console.log(JSON.stringify({
     ok: true,
     projectRoot,
     telegramReport,
-    demoReport
+    demoReport,
+    tasksReport
   }, null, 2));
 } finally {
   await browser.close();

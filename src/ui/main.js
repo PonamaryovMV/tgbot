@@ -130,6 +130,11 @@ import {
   toggleGraphNodeFocus
 } from "./expenses-views.js";
 import {
+  loadTasksWorkspace,
+  checkPendingTaskInvite
+} from "./tasks-state.js";
+import { initTasksModule } from "./tasks-views.js";
+import {
   openExpenseOperationModal,
   closeExpenseOperationModal,
   setDraftOperationType,
@@ -210,7 +215,8 @@ registerWishlistHooks({
 });
 
 registerHubHooks({
-  loadExpensesDashboard
+  loadExpensesDashboard,
+  loadTasksWorkspace
 });
 
 registerExpensesStateHooks({
@@ -463,4 +469,7 @@ window.addEventListener("DOMContentLoaded", () => {
   }
   loadExpensesDashboard();
   checkPendingExpenseInvite();
+  initTasksModule();
+  checkPendingTaskInvite();
+  if (getSuperappState().screen === "tasks") loadTasksWorkspace();
 });
