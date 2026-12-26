@@ -1,4 +1,4 @@
-import { escapeHtml, showToast } from "./state.js";
+import { escapeHtml, showToast, triggerHaptic } from "./state.js";
 import {
   tasksState, isoDate, shiftDate, registerTasksHooks, notifyStateChanged,
   getFilteredTasks, matchesScope, getTaskStatusKey, isTaskOverdue,
@@ -86,6 +86,27 @@ function renderWeekStrip(baseTasks) {
   return `<div class="tk-week-strip">${cells.join("")}</div>`;
 }
 
+const completingIds = new Set();
+const SPARK_VECTORS = [[0, -24], [21, -12], [21, 12], [0, 24], [-21, 12], [-21, -12]];
+function spawnCheckSparks(btn) {
+  if (!btn) return;
+  const r = btn.getBoundingClientRect();
+  const host = document.createElement("div");
+  host.className = "tk-spark-burst";
+  host.style.left = `${r.left + r.width / 2}px`;
+  host.style.top = `${r.top + r.height / 2}px`;
+  SPARK_VECTORS.forEach(([dx, dy], i) => {
+    const s = document.createElement("span");
+    s.className = "tk-spark";
+    s.style.setProperty("--dx", `${dx}px`);
+    s.style.setProperty("--dy", `${dy}px`);
+    if (i % 2 === 1) s.style.background = "var(--tk-accent)";
+    host.appendChild(s);
+  });
+  document.body.appendChild(host);
+  setTimeout(() => host.remove(), 480);
+}
+
 function renderTasksTab() {
   const base = getFilteredTasks();
   const openBase = base.filter(t => t.status !== "DONE");
@@ -117,8 +138,9 @@ function renderTasksTab() {
   if (!bodyHtml) {
     bodyHtml = `<div class="tk-empty"><strong>Здесь пока пусто</strong><span>Нажмите «+», чтобы добавить задачу</span></div>`;
   }
+  const bump = tasksState.justCompletedAt && Date.now() - tasksState.justCompletedAt < 900 ? "tk-done-bump" : "";
   const doneSection = done.length
-    ? `<button type="button" class="tk-collapse-btn" data-act="toggle-done-section"><span>Выполнено (${done.length})</span><span>${tasksState.showDone ? "Скрыть" : "Показать"}</span></button>${tasksState.showDone ? done.map(renderTaskCard).join("") : ""}`
+    ? `<button type="button" class="tk-collapse-btn ${bump}" data-act="toggle-done-section"><span>Выполнено (${done.length})</span><span>${tasksState.showDone ? "Скрыть" : "Показать"}</span></button>${tasksState.showDone ? done.map(renderTaskCard).join("") : ""}`
     : "";
 
   return `${activeList ? `<div class="tk-scroll-row"><button type="button" class="tk-pill active" data-act="clear-list">${esc(activeList.title)} ✕</button></div>` : ""}
@@ -130,7 +152,7 @@ function renderTasksTab() {
       <button type="button" class="${tasksState.assignee === "me" ? "active" : ""}" data-act="set-assignee" data-val="me">Мои</button>
       <button type="button" class="${tasksState.assignee === "unassigned" ? "active" : ""}" data-act="set-assignee" data-val="unassigned">Общие</button>
     </div>
-    ${allTags.length ? `<div class="tk-scroll-row">${allTags.map(tag => `<button type="button" class="tk-pill ${tasksState.tag === tag ? "active" : ""}" data-act="toggle-tag" data-tag="${esc(tag)}">#${esc(tag)}</button>`).join("")}</div>` : ""}
+    ${allTags.length ? `<div class="tk-scroll-row tk-tag-row">${allTags.map(tag => `<button type="button" class="tk-tag-chip ${tasksState.tag === tag ? "active" : ""}" data-act="toggle-tag" data-tag="${esc(tag)}">#${esc(tag)}</button>`).join("")}</div>` : ""}
     ${bodyHtml}${doneSection}`;
 }
 
@@ -225,15 +247,15 @@ export function renderTasksApp() {
     ? `<div class="tk-undo-toast"><span>Задача удалена</span><button type="button" data-act="undo-delete">Отменить</button></div>`
     : "";
 
+  const titleMap = { tasks: "Таски", lists: "Списки", calendar: "Календарь", prefs: "Сигналы" };
   root.innerHTML = `<div class="tk-topbar">
-      <button type="button" class="tk-back-btn" data-act="go-hub">${SVG.back} Меню</button>
-      <h1 class="tk-topbar-title">Списки</h1>
+      <button type="button" class="tk-back-btn" data-act="go-hub" aria-label="Меню">${SVG.back}</button>
+      <h1 class="tk-topbar-title">${titleMap[tasksState.tab] || "Таски"}</h1>
       <button type="button" class="tk-icon-btn" data-act="toggle-search" aria-label="Поиск">${SVG.search}</button>
       <button type="button" class="tk-icon-btn tk-primary" data-act="new-task" aria-label="Новая задача">${SVG.plus}</button>
     </div>
     ${tasksState.searchOpen ? `<div class="tk-search-bar"><input id="tkSearchInput" type="search" value="${esc(tasksState.search)}" placeholder="Поиск по задачам и тегам..." /><button type="button" class="tk-icon-btn" data-act="clear-search">✕</button></div>` : ""}
     ${tabHtml}
-    ${tasksState.tab !== "prefs" ? `<button type="button" class="tk-fab" data-act="new-task" aria-label="Добавить задачу">${SVG.plus}</button>` : ""}
     <nav class="tk-bottom-nav" aria-label="Разделы задач">
       <button type="button" class="tk-nav-btn ${tasksState.tab === "tasks" ? "active" : ""}" data-act="tab" data-tab="tasks">${SVG.tasks}<span>Задачи</span></button>
       <button type="button" class="tk-nav-btn ${tasksState.tab === "lists" ? "active" : ""}" data-act="tab" data-tab="lists">${SVG.lists}<span>Списки</span></button>
@@ -278,7 +300,35 @@ export function initTasksModule() {
       try { await navigator.clipboard.writeText(el.dataset.token); showToast("Инвайт скопирован"); } catch { showToast(el.dataset.token); }
       return;
     }
-    if (act === "toggle-done") { await toggleTaskDone(el.dataset.id); return; }
+    if (act === "toggle-done") {
+      const id = el.dataset.id;
+      const t = tasksState.tasks.find(x => x.id === id);
+      if (!t) return;
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      if (t.status !== "DONE" && !reduced) {
+        if (completingIds.has(id)) return;
+        completingIds.add(id);
+        triggerHaptic("success");
+        el.classList.add("checked", "tk-check-pop");
+        el.innerHTML = SVG.check;
+        spawnCheckSparks(el);
+        const card = el.closest(".tk-card");
+        if (card) {
+          card.style.maxHeight = `${card.offsetHeight}px`;
+          void card.offsetHeight;
+          card.classList.add("tk-completing");
+          setTimeout(() => card.classList.add("tk-collapsing"), 220);
+        }
+        setTimeout(async () => {
+          completingIds.delete(id);
+          tasksState.justCompletedAt = Date.now();
+          await toggleTaskDone(id, { skipHaptic: true });
+        }, 460);
+        return;
+      }
+      await toggleTaskDone(id);
+      return;
+    }
     if (act === "open-detail") { tasksState.detailTaskId = el.dataset.id; notifyStateChanged(); return; }
     if (act === "pick-day") { tasksState.scope = "date"; tasksState.selectedDate = el.dataset.date; notifyStateChanged(); return; }
     if (act === "set-scope") { tasksState.scope = el.dataset.scope; notifyStateChanged(); return; }

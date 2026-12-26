@@ -34,7 +34,7 @@ export const tasksState = {
   calYear: now.getFullYear(), calMonth: now.getMonth(),
   prefs: { ...PREFS_DEFAULT, card_view_mode: loadCardMode() },
   lists: [], tasks: [], viewerUserId: null, lastDeleted: null, detailTaskId: null,
-  editTaskId: null, editDraft: null, editingListId: null, lightboxUrl: ""
+  editTaskId: null, editDraft: null, editingListId: null, lightboxUrl: "", justCompletedAt: 0
 };
 
 function normalizeList(l) {
@@ -226,10 +226,11 @@ export async function uploadTaskPhoto(file) {
   return res.image_id || res.url || dataUrl;
 }
 
-export async function toggleTaskDone(id) {
+export async function toggleTaskDone(id, opts = {}) {
   const t = tasksState.tasks.find(x => x.id === id); if (!t) return;
   const next = t.status === "DONE" ? "OPEN" : "DONE";
-  t.status = next; triggerHaptic(next === "DONE" ? "success" : "light");
+  t.status = next;
+  if (!opts.skipHaptic) triggerHaptic(next === "DONE" ? "success" : "light");
   if (!isOffline()) {
     try {
       const res = await apiFetch(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ status: next }) });
