@@ -72,8 +72,8 @@ function getListById(id) {
 
 function findMemberName(list, userId) {
   if (userId == null) return "Общая";
-  const m = list?.members?.find(x => Number(x.user_id) === Number(userId));
-  return m?.name || `Участник ${userId}`;
+  const m = list?.members?.find(x => String(x.user_id) === String(userId));
+  return m?.name || m?.display_name || "Участник";
 }
 
 export function renderDetailSheet() {
@@ -194,13 +194,17 @@ export function renderListFormSheet() {
   const l = isNew ? { title: "", color: LIST_COLORS[0], icon: "list", archived: false, my_role: "OWNER" } : getListById(tasksState.editingListId);
   if (!l) return "";
   const colorDots = LIST_COLORS.map(c => `<button type="button" class="tk-color-dot ${l.color === c ? "active" : ""}" style="background:${c};" data-act="pick-list-color" data-color="${c}"></button>`).join("");
-  const membersHtml = !isNew ? (l.members || []).map(m => `
+  const meId = String(tasksState.viewerUserId ?? tgUserId);
+  const membersHtml = !isNew ? (l.members || []).map(m => {
+    const isSelf = String(m.user_id) === meId;
+    return `
     <div class="tk-sub-row">
-      <span style="flex:1;font-size:13px;">${esc(m.name)} <small style="color:var(--tk-muted);">(${esc(m.role)})</small></span>
-      ${(l.my_role === "OWNER" && Number(m.user_id) !== Number(tgUserId)) || Number(m.user_id) === Number(tgUserId)
-        ? `<button type="button" class="tk-btn tk-btn-danger" style="padding:4px 8px;font-size:11.5px;" data-act="rm-member" data-list="${esc(l.id)}" data-user="${esc(m.user_id)}">${Number(m.user_id) === Number(tgUserId) ? "Выйти" : "Убрать"}</button>`
+      <span style="flex:1;font-size:13px;">${esc(m.name || m.display_name || "Участник")} <small style="color:var(--tk-muted);">(${esc(m.role)})</small></span>
+      ${(l.my_role === "OWNER" && !isSelf) || isSelf
+        ? `<button type="button" class="tk-btn tk-btn-danger" style="padding:4px 8px;font-size:11.5px;" data-act="rm-member" data-list="${esc(l.id)}" data-user="${esc(m.user_id)}">${isSelf ? "Выйти" : "Убрать"}</button>`
         : ""}
-    </div>`).join("") : "";
+    </div>`;
+  }).join("") : "";
 
   return `<div class="tk-sheet-backdrop" data-act="close-backdrop">
     <form class="tk-sheet" id="tkListForm" role="dialog" aria-modal="true">

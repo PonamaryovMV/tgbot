@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { createHmac } from "node:crypto";
+import worker from "../expenses-worker.js";
 import { handleTasksApi } from "../src/tasks/router.js";
 import { computeNextOccurrence } from "../src/tasks/tasks-api.js";
 import { TASK_SCHEMA_STATEMENTS } from "../src/tasks/schema.js";
@@ -339,4 +341,52 @@ test("GET/PUT /api/tasks/prefs defaults and validation", async () => {
   assert.equal(updated.data.prefs.card_view_mode, "PROGRESS");
   assert.equal(updated.data.prefs.digest_time_local, "08:15");
   assert.equal(updated.data.prefs.timezone, "Asia/Yekaterinburg");
+});
+
+function buildSignedInitData(user, botToken) {
+  const params = new URLSearchParams({
+    auth_date: String(Math.floor(Date.now() / 1000)),
+    user: JSON.stringify(user)
+  });
+  const check = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("\n");
+  const secret = createHmac("sha256", "WebAppData").update(botToken).digest();
+  params.set("hash", createHmac("sha256", secret).update(check).digest("hex"));
+  return params.toString();
+}
+
+test("expenses-worker default fetch routes exact /api/tasks and /done /reopen aliases", async () => {
+  const BOT_TOKEN = "123456:TEST_TOKEN";
+  const env = { ...createEnv(), BOT_TOKEN };
+  const initData = buildSignedInitData(ALICE, BOT_TOKEN);
+
+  async function wfetch(method, path, body) {
+    const req = new Request(`https://worker.test${path}`, {
+      method,
+      headers: { "X-Telegram-Init-Data": initData, ...(body ? { "Content-Type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    const res = await worker.fetch(req, env, {});
+    return { status: res.status, data: res.status === 204 ? null : await res.json() };
+  }
+
+  assert.equal((await wfetch("OPTIONS", "/api/tasks")).status, 204);
+  const listRes = await wfetch("POST", "/api/tasks/lists", { title: "Семья" });
+  assert.equal(listRes.status, 201);
+  assert.equal((await wfetch("GET", "/api/tasks/lists")).data.lists.length, 1);
+
+  const created = await wfetch("POST", "/api/tasks", { list_id: listRes.data.list.id, title: "Тест", subtasks: ["Шаг 1"] });
+  assert.equal(created.status, 201);
+  const taskId = created.data.task.id;
+  const subId = created.data.task.subtasks[0].id;
+  assert.equal((await wfetch("GET", "/api/tasks?range=all&include_done=1")).status, 200);
+
+  assert.equal((await wfetch("PATCH", `/api/tasks/${taskId}`, { status: "DONE" })).data.task.status, "DONE");
+  assert.equal((await wfetch("PATCH", `/api/tasks/${taskId}`, { status: "OPEN" })).data.task.status, "OPEN");
+  assert.equal((await wfetch("POST", `/api/tasks/${taskId}/done`)).data.task.status, "DONE");
+  assert.equal((await wfetch("POST", `/api/tasks/${taskId}/reopen`)).data.task.status, "OPEN");
+  assert.equal((await wfetch("PATCH", `/api/tasks/${taskId}/subtasks/${subId}`, { is_done: true })).data.subtask.is_done, true);
+  assert.equal((await wfetch("DELETE", `/api/tasks/${taskId}`)).status, 200);
+  assert.equal((await wfetch("POST", `/api/tasks/${taskId}/restore`)).status, 200);
+  assert.equal((await wfetch("GET", "/api/tasks/prefs")).status, 200);
+  assert.equal((await wfetch("PUT", "/api/tasks/prefs", { card_view_mode: "PROGRESS" })).data.prefs.card_view_mode, "PROGRESS");
 });

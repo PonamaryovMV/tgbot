@@ -37,6 +37,16 @@ export const tasksState = {
   editTaskId: null, editDraft: null, editingListId: null, lightboxUrl: ""
 };
 
+function normalizeList(l) {
+  if (!l || typeof l !== "object") return l;
+  return {
+    ...l,
+    my_role: l.my_role ?? l.role ?? "MEMBER",
+    archived: Boolean(l.archived ?? l.is_archived),
+    members: (l.members || []).map(m => ({ ...m, name: m.name || m.display_name || m.username || "Участник" }))
+  };
+}
+
 function normalizeTask(t) {
   if (!t || typeof t !== "object") return t;
   const photos = Array.isArray(t.photos) ? t.photos : [];
@@ -111,7 +121,7 @@ export async function loadTasksWorkspace(force = false) {
     const [listsRes, tasksRes, prefsRes] = await Promise.all([
       apiFetch("/api/tasks/lists"), apiFetch("/api/tasks?range=all&include_done=1"), apiFetch("/api/tasks/prefs").catch(() => null)
     ]);
-    tasksState.lists = Array.isArray(listsRes?.lists) ? listsRes.lists : [];
+    tasksState.lists = Array.isArray(listsRes?.lists) ? listsRes.lists.map(normalizeList) : [];
     tasksState.tasks = Array.isArray(tasksRes?.tasks) ? tasksRes.tasks.map(normalizeTask) : [];
     if (tasksRes?.viewer_user_id) tasksState.viewerUserId = tasksRes.viewer_user_id;
     if (prefsRes?.prefs) {
@@ -289,8 +299,9 @@ export async function saveList(payload, editId = null) {
   try {
     const res = await apiFetch(editId ? `/api/tasks/lists/${editId}` : "/api/tasks/lists", { method: editId ? "PATCH" : "POST", body: JSON.stringify(payload) });
     if (res?.list) {
-      const i = tasksState.lists.findIndex(x => x.id === res.list.id);
-      if (i >= 0) tasksState.lists[i] = res.list; else tasksState.lists.push(res.list);
+      const norm = normalizeList(res.list);
+      const i = tasksState.lists.findIndex(x => x.id === norm.id);
+      if (i >= 0) tasksState.lists[i] = norm; else tasksState.lists.push(norm);
     }
     notifyStateChanged(); return true;
   } catch (err) { showToast(err.message || "Ошибка списка"); return false; }
@@ -298,7 +309,7 @@ export async function saveList(payload, editId = null) {
 
 export async function removeListMember(listId, memberUserId) {
   const l = tasksState.lists.find(x => x.id === listId);
-  if (l) l.members = (l.members || []).filter(m => Number(m.user_id) !== Number(memberUserId));
+  if (l) l.members = (l.members || []).filter(m => String(m.user_id) !== String(memberUserId));
   if (!isOffline()) {
     try { await apiFetch(`/api/tasks/lists/${listId}/members/${memberUserId}`, { method: "DELETE" }); } catch (err) { showToast(err.message); }
   }

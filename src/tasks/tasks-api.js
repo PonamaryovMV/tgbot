@@ -215,10 +215,13 @@ export async function handleTasksRoute(request, db, user, path, method, url, env
     return json({ task });
   }
 
+  const statusAliasMatch = path.match(/^\/api\/tasks\/([A-Za-z0-9_-]+)\/(done|reopen)$/);
   const taskMatch = path.match(/^\/api\/tasks\/([A-Za-z0-9_-]+)$/);
-  if (taskMatch && method === "PATCH") {
-    const taskId = taskMatch[1];
-    const body = await request.json().catch(() => null);
+  if ((statusAliasMatch && method === "POST") || (taskMatch && method === "PATCH")) {
+    const taskId = statusAliasMatch ? statusAliasMatch[1] : taskMatch[1];
+    const body = statusAliasMatch
+      ? { status: statusAliasMatch[2] === "done" ? "DONE" : "OPEN" }
+      : await request.json().catch(() => null);
     if (!body || typeof body !== "object") throw new ExpensesApiError(400, "Invalid JSON payload");
 
     const existing = await db.prepare("SELECT * FROM tasks WHERE id = ? AND is_deleted = 0").bind(taskId).first();
