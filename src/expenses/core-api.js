@@ -34,7 +34,7 @@ export function buildSuperappStartKeyboard(webAppBaseUrl) {
       ],
       [
         { text: "🧭 Главное меню", web_app: { url: hubUrl.toString() } },
-        { text: "📋 Списки", web_app: { url: tasksUrl.toString() } }
+        { text: "📋 Таски", web_app: { url: tasksUrl.toString() } }
       ]
     ]
   };
@@ -113,7 +113,7 @@ export async function tryHandleSuperappStartCommand(request, env) {
     const buttonText = arg === "module_wishlist"
       ? "🎁 Открыть вишлисты"
       : arg === "module_tasks"
-        ? "📋 Открыть списки"
+        ? "📋 Открыть таски"
         : "💰 Открыть совместные расходы";
     replyMarkup = {
       inline_keyboard: [[
